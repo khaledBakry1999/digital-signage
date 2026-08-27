@@ -4,6 +4,7 @@
  */
 import { genderAiApi } from "@/lib/api/genderAi.api";
 import { mediapipeService } from "@/lib/services/mediapipeService";
+import { presenceService } from "@/lib/services/presenceService";
 
 // Convert Base64-encoded dataURL to File object for sending via API
 function dataURLtoFile(dataurl: string, filename: string): File {
@@ -58,6 +59,11 @@ class ScreenshotService {
     this.lastCaptureAt.set(cameraId, 0);
     this.cooldownUntil.set(cameraId, 0);
 
+    // Announce presence for this camera (0 people until proven otherwise) and keep a
+    // heartbeat running so screens can distinguish "empty frame" from "camera offline".
+    presenceService.publish(Number(cameraId), 0);
+    presenceService.startHeartbeat(Number(cameraId));
+
     const detect = async () => {
       if (!this.animationFrames.has(cameraId)) return;
 
@@ -82,6 +88,7 @@ class ScreenshotService {
       window.cancelAnimationFrame(frame);
       this.animationFrames.delete(cameraId);
     }
+    presenceService.stopHeartbeat(Number(cameraId));
     this.lastStablePersonCounts.delete(cameraId);
     this.candidatePersonCounts.delete(cameraId);
     this.candidateStableFrames.delete(cameraId);
@@ -136,6 +143,10 @@ class ScreenshotService {
         },
       });
       window.dispatchEvent(event);
+
+      // Broadcast to screens (cross-tab). This is what lets a screen drop a stored
+      // detection the moment the area in front of the camera becomes empty.
+      presenceService.publish(Number(cameraId), currentCount);
 
       if (currentCount === 0) {
         return;
@@ -348,7 +359,10 @@ class ScreenshotService {
    * Stop all captures
    */
   stopAllCaptures(): void {
-    this.animationFrames.forEach((frame) => window.cancelAnimationFrame(frame));
+    this.animationFrames.forEach((frame, cameraId) => {
+      window.cancelAnimationFrame(frame);
+      presenceService.stopHeartbeat(Number(cameraId));
+    });
     this.animationFrames.clear();
     this.lastStablePersonCounts.clear();
     this.candidatePersonCounts.clear();
