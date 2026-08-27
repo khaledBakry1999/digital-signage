@@ -1,5 +1,6 @@
 import { genderAiApi } from "@/lib/api/genderAi.api";
 import { mediapipeService } from "@/lib/services/mediapipeService";
+import { presenceService } from "@/lib/services/presenceService";
 
 /**
  * Capture camera frames and send them to the AI endpoint.
@@ -142,6 +143,10 @@ export class CameraScreenshotService {
           });
           window.dispatchEvent(event);
 
+          // Broadcast to screens (cross-tab) so a screen can drop a stored detection
+          // as soon as the frame becomes empty.
+          presenceService.publish(cameraId, currentPersonCount);
+
           if (currentPersonCount > 0 && sendToAi) {
             await this.captureAndSendToAi(videoElement, cameraId);
           } else if (currentPersonCount > 0) {
@@ -157,10 +162,14 @@ export class CameraScreenshotService {
       }
     };
 
+    presenceService.publish(cameraId, 0);
+    presenceService.startHeartbeat(cameraId);
+
     animationFrame = window.requestAnimationFrame(detect);
 
     return () => {
       stopped = true;
+      presenceService.stopHeartbeat(cameraId);
       if (animationFrame) {
         window.cancelAnimationFrame(animationFrame);
       }
